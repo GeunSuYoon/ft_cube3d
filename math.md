@@ -129,3 +129,4 @@ DDA에서 `deltaDist`를 $\|\vec{R}\|$로 나누지 않고 $|1 / rayDir|$로 정
 ## 6. 관련 문서
 - 수직 스트립 투영 및 텍스처 UV 매핑: [`draw_algorithm.md`](./draw_algorithm.md)
 - 전체 파싱·루프·종료 흐름: [`flow.md`](./flow.md)
+- [참고 문헌](https://lodev.org/cgtutor/raycasting.html)
