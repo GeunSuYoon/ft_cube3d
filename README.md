@@ -1,86 +1,50 @@
-# ft_cube3d
+# ft_cube3d 
 
-## Mandatory
+C 기반 1인칭 3D Ray-Casting 엔진
 
----
-
-- Program name: cub3D
-- Turn in files: All your files
-- Makefile: all, clean, fclean, re, bonus
-- Arguments: a map in format *.cub
-- External functs
-  - open, close, read, write, printf, malloc, free, perror, strerror, exit, gettimeofday
-  - All functions of the math library\(-lm man man 3 math)
-  - All functions of the MinilibX
-- Libft authorized: Yes
-- Description: You must create a “realistic” 3D graphical representation of the inside of a maze from a first-person perspective. You have to create this representation using the Ray-Casting principles mentioned earlier.
+> **상용 게임 엔진 없이 C 언어와 MiniLibX만으로 3D 렌더링 파이프라인의 수학적 원리를 구현한 프로젝트**  
+> **언어 / 라이브러리**: `C` `MiniLibX` `Math Library (-lm)`  
+> **시연 이미지 / GIF**: *(여기에 1인칭 미로 이동·회전 GIF 삽입)*
 
 ---
 
-### Constratint
+## 1. 프로젝트 개요
 
-- **miniLibX**를 사용해야만 한다.
-- 프로그램의 윈도우는 부드럽게 작동해야 한다.
-  - 다른 윈도우를 키거나 최소화 하거나 등등...
-- 벽의 동서남북 방향에 따라 다른 texture를 보여줘야 한다.
-- 천장과 바닥을 다른 색으로 설정할 수 있어야 한다.
+Wolfenstein 3D 스타일의 **1인칭 3D Ray-Casting 렌더러**를 C 언어로 바닥부터 구현했습니다.  
+게임 엔진의 카메라·투영·텍스처 매핑 내부 동작을 직접 수학적으로 계산하고, 메모리 누수 없이 안정적으로 프레임 버퍼에 렌더링하는 데 초점을 맞췄습니다.
 
-### Program display rule
+---
 
-- 키보드의 좌우 화살표를 누르면 미로의 좌우를 볼 수 있어야 한다.
-- WASD 키로 움직일 수 있어야 한다.
-- ESC를 누르면 윈도우가 닫히고 프로그램이 깔끔히 종료돼야 한다.
-- 윈도우 바의 빨간 x키를 누르면 윈도우가 닫히고 프로그램이 깔끔히 종료돼야 한다.
-- ```miniLibX```의 ```image``` 사용을 강력히 추천한다.
+## 2. 핵심 구현 내용
 
-### Map rule
+### 2.1. DDA(Digital Differential Analyzer) Ray-Casting & 어안 렌즈 보정
+- 화면의 각 수직 열(Column)마다 카메라 평면(Camera Plane) 방향 벡터를 계산하고, DDA 알고리즘으로 격자 교차점을 고속 탐색해 벽면 충돌 지점을 계산합니다.
+- 유클리드 거리를 그대로 사용할 때 발생하는 **어안 렌즈(Fish-eye) 왜곡**을 방지하기 위해, 카메라 평면까지의 **수직 투영 거리(Perpendicular Wall Distance)**를 사용해 벽 높이를 보정했습니다.
 
-- map file의 확장자는 .cub이어야 한다.
-- map은 6개의 character로만 이루어져있다.
-  - 0: empty space
-  - 1: Wall
-  - N, S, E, W: player's start position and spawning orientation
-- map은 벽으로 둘러쌓여있어야 하며, 그렇지 않을 경우 error를 반환한다.
-- map content 이외에 각 요소들은 하나 이상의 빈 줄로 분리될 수 있다.
-- 항상 마지막에 있어야 하는 map content를 제외하고, 각 요소는 어떤 순서로든 설정할 수 있다.
-- map을 제외하고 각 유형의 정보는 하나 이상의 빈칸으로 분리될 수 있다.
-- map은 file에 표시된 대로 구문을 분석해야 한다.
-- 공백은 map의 유효한 부분이며 사용자가 처리할 수 있다.
-- 지도의 규칙을 준수하는 한 모든 종류의 지도를 분석할 수 있어야 한다.
-- map을 제외한 각 요소는 type identifier 이후 정보를 담고 있어야 한다. 이하는 예시이다.
-  - North texture: NO ./path_to_texture
-    - identifier: NO
-    - path to texture
-  - South texture: SO ./path_to_texture
-    - identifier: SO
-    - path to texture
-  - West texture: WE ./path_to_texture
-    - identifier: WE
-    - path to texture
-  - East texture: EA ./path_to_texture
-    - identifier: EA
-    - path to texture
-  - Floor color: F 220,100,0
-    - identifier: F
-    - RGB in range\[0,255]: 220, 100, 0
-  - Ceiling color: C 255,30,0
-    - identifier: C
-    - RGB in range\[0,255]: 255, 30, 0
+### 2.2. 방향별 텍스처 UV 매핑 & 이미지 버퍼 렌더링
+- 충돌한 벽의 동·서·남·북(E/W/S/N) 면을 판별해 각 방향에 대응하는 텍스처를 선택하고, 벽면 충돌 소수점 좌표(`wallX`)를 텍스처 U 좌표로 매핑했습니다.
+- 픽셀 단위 직접 출력 대신 `MiniLibX` 이미지 버퍼에 프레임 전체를 기록한 뒤 한 번에 화면에 출력하여 깜빡임 없는 부드러운 렌더링을 구현했습니다.
 
+### 2.3. `.cub` 맵 파서 & 유효성 검증
+- 텍스처 경로, 천장/바닥 RGB 색상, 임의 크기의 2D 맵 데이터를 파싱하고, 닫히지 않은 외벽·잘못된 문자·다중 스폰 위치 등 예외 케이스를 사전 검증합니다.
 
+---
 
+## 3. 문서화 & 게임 개발 연관성
 
+- 상세 수학 공식과 렌더링 흐름은 저장소 내 별도 문서로 정리했습니다:
+  - [`math.md`](./math.md) — 레이캐스팅 벡터·삼각함수 및 거리 보정 정리
+  - [`draw_algorithm.md`](./draw_algorithm.md) — 수직 스트립 렌더링 및 텍스처 샘플링 알고리즘
+  - [`flow.md`](./flow.md) — 전체 파싱·루프·종료 흐름도
+- **게임 클라이언트 개발 연관성**: 상용 엔진(Unreal Engine)을 사용할 때도 카메라 FOV, 벡터 내적/외적, 투영 변환, 텍스처 UV 샘플링 및 프레임 버퍼 구조의 원리를 이해하고 디버깅할 수 있는 기반이 되었습니다.
 
+---
 
+## 4. 빌드 및 실행
 
+```bash
+make
+./cub3D maps/<map_file>.cub
+```
 
-
-
-
-
-
-
-
-
-
-
+- **조작**: `W A S D` 이동 / `← →` 시점 회전 / `ESC` 또는 창 닫기 버튼으로 메모리 해제 후 정상 종료
