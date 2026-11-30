@@ -1,111 +1,89 @@
-# Flow
+# `flow.md` — 전체 파싱·실행 루프·종료 흐름도
 
-- 전체적인 코드의 흐름을 설명한다.
+`ft_cube3d` 프로그램이 시작되어 `.cub` 맵을 검증하고, MiniLibX 이벤트 루프를 통해 프레임을 렌더링한 뒤, 모든 자원을 안전하게 해제하고 종료하기까지의 전체 흐름을 정리했습니다.
 
-## 흐름
+---
 
-- 프로그램 인자 format 검사
-- game structure 초기화
-  - mlx_ctl structure 초기화
-  - window image structure 초기화
-  - image container structure 초기화
-    - image structure 초기화
-  - color 초기화
-  - player structure 초기화
-  - map structure 초기화
-    - minimap structure 초기화
-- mlx_loop_hook
-  - ray casting
-  - window에 띄우기
-  - 키 입력에 따른 player 인자 변경
+## 1. 전체 실행 흐름도
 
-## 프로그램 인자 검사
+```mermaid
+flowchart TD
+    A["프로그램 시작 (main)"] --> B["CLI 인자 및 .cub 확장자 검사"]
+    B -->|실패| ERR["에러 메시지 출력 후 종료"]
+    B -->|성공| C[".cub 파일 파싱 (텍스처 경로 · RGB · 2D 맵)"]
+    C --> D["맵 유효성 검증 (문자 · 스폰 1개 · 외벽 닫힘)"]
+    D -->|실패| CLEAN_ERR["파싱 메모리 해제 + 에러 출력 후 종료"]
+    D -->|성공| E["MiniLibX 초기화 (윈도우 · 프레임 버퍼 · XPM 텍스처)"]
+    E -->|실패| CLEAN_ALL["할당된 자원 해제 + 에러 출력 후 종료"]
+    E -->|성공| F["플레이어 초기 벡터 설정 & 이벤트 훅 등록"]
+    F --> G["mlx_loop 진입"]
 
-- 프로그램 인자가 2개인지 아닌지 검사한다. \($프로그램명 $맵파일)
-- 맵파일의 첫 이름이 '.'인지 아닌지 검사한다.
-  - 숨김파일일 수 있지만, 명령어\(touch, cat 등등)로 만들지 않은 파일의 경우 sh파일 등으로 인식한다.
-- 확장자가 cub인지 아닌지 검사한다.
-- 맵 파일이 열 수 있는지 검사한다.
-- 맵 파일의 fd를 반환한다.
-- 이후 언급하는 fd는 따로 말이 없다면 여기서 연 맵 파일의 fd이다.
+    subgraph LOOP["메인 루프 (매 프레임)"]
+        G --> H["키 입력 상태 확인 (W/A/S/D · ←/→)"]
+        H --> I["이동/회전 벡터 갱신 & 벽 충돌 검사"]
+        I --> J["전체 열(0..W-1) Ray-Casting & 버퍼 기록"]
+        J --> K["mlx_put_image_to_window 출력"]
+        K --> H
+    end
 
-## game structure 초기화
+    H -->|ESC 또는 창 닫기| L["정상 종료 핸들러"]
+    L --> M["텍스처 · 프레임 버퍼 · 윈도우 · 맵 메모리 해제"]
+    M --> N["exit(0)"]
+```
 
-- game structure는 프로그램 실행에 필요한 모든 정보를 담고 있는 최상위 structure다.
-- game structure 내부에 연결된 모든 structure를 초기화하는 역할을 한다.
-- game structure를 메모리에 할당한다.
-- 이후 필요한 경우 각 structure에 맵 fd를 인자로 보내준다.
+---
 
-## mlx_ctl structure 초기화
+## 2. 단계별 상세 흐름
 
-- mlx_ctl structure를 메모리에 할당한다.
-- mlx를 ```mlx_init``` 함수를 이용해 초기화한다.
-- win을 ```mlx_new_window``` 함수를 이용해 초기화한다.
+### 2.1. 인자 검사 및 `.cub` 파일 파싱
+1. **CLI 인자 확인**: 인자 개수가 `2`개(`./cub3D <map.cub>`)인지, 파일 확장자가 `.cub`로 끝나는지 검사합니다.
+2. **식별자 파싱 (헤더 구간)**:
+   - 텍스처 경로 4종(`NO`, `SO`, `WE`, `EA`)과 색상 2종(`F`, `C`)을 읽습니다.
+   - 중복 선언, 누락, 불필요한 토큰, RGB 범위(`0` \~ `255`) 초과 및 숫자 이외 문자를 즉시 에러 처리합니다.
+3. **2D 맵 추출**:
+   - 6개 식별자가 모두 채워진 이후부터 맵 데이터로 인식합니다.
+   - 각 행의 길이가 다를 수 있으므로 최대 너비(`max_width`)에 맞춰 공백 패딩된 직사각형 2D 배열로 정규화합니다.
 
-## window image structure 초기화
+### 2.2. 맵 유효성 검증
+| 검증 항목 | 통과 조건 | 대표 실패 케이스 |
+| --- | --- | --- |
+| 허용 문자 | `0`, `1`, `N`, `S`, `E`, `W`, 공백(` `)만 포함 | 정의되지 않은 문자, 탭/특수문자 |
+| 스폰 위치 | `N/S/E/W` 중 정확히 **1개** 존재 | 스폰 없음(0개), 중복 스폰(2개 이상) |
+| 외벽 닫힘 | 플레이어 이동 가능 영역(`0`, 스폰)이 맵 외곽이나 공백(` `)과 인접하지 않음 | 열린 벽, 공백 옆에 노출된 `0`, 분리된 빈 공간 |
+| 빈 줄 처리 | 맵 중간에 끊긴 빈 줄이 없음 | 맵이 두 덩어리로 분리된 경우 |
 
-- ray casting 결과를 담아낼 image structure를 초기화한다.
-- image structure를 메모리에 할당한다.
-- ```mlx_new_image``` 함수와 ```mlx_get_data_addr``` 함수를 이용해 image structure의 요소를 초기화한다.
+> 외벽 닫힘 검사는 모든 `0`/스폰 셀의 4방향(또는 8방향) 인접 셀을 검사하거나, 스폰 지점에서 시작하는 **Flood Fill(DFS/BFS)**로 수행합니다.
 
-## image container structure 초기화
+### 2.3. MiniLibX 및 상태 초기화
+1. `mlx_init()`으로 그래픽 컨텍스트를 생성하고, `mlx_new_window()`로 창을 엽니다.
+2. `mlx_new_image()` + `mlx_get_data_addr()`로 오프스크린 프레임 버퍼를 준비합니다.
+3. `NO/SO/WE/EA` 경로의 `.xpm` 파일을 `mlx_xpm_file_to_image()`로 로드하고 각 텍스처의 픽셀 버퍼 주소와 크기(`width`, `height`)를 저장합니다.
+4. 스폰 문자(`N/S/E/W`)에 따라 플레이어 초기 위치 `(x + 0.5, y + 0.5)`, 방향 벡터 $\vec{D}$, 카메라 평면 $\vec{C}$를 설정합니다.
+5. 이벤트 훅을 등록합니다.
+   - `KeyPress` / `KeyRelease`: 키 눌림 상태를 플래그 배열에 기록 (동시 입력 및 부드러운 이동 지원)
+   - `DestroyNotify` (창 닫기 버튼): 정상 종료 핸들러 연결
+   - `mlx_loop_hook`: 매 프레임 업데이트·렌더링 콜백 연결
 
-- 4 방향의 벽 texture 정보를 저장할 4개의 image structure를 저장하는 structure다.
-- image container structure를 메모리에 할당한다.
+### 2.4. 메인 루프 (`mlx_loop_hook`)
+매 프레임마다 다음 순서로 동작합니다.
 
-## image structure 초기화
+1. **입력 반영**: 눌려 있는 키 플래그(`W/A/S/D`, `←/→`)에 따라 이동 변위 및 회전 각도를 적용합니다.
+2. **충돌 판정**: 이동할 다음 좌표의 맵 셀이 벽(`'1'`)이 아닌지 $X$축·$Y$축 분리 검사하여 플레이어 위치를 갱신합니다.
+3. **렌더링**: 화면 너비 `0` \~ `W - 1` 열에 대해 DDA 레이캐스팅과 텍스처 샘플링을 수행해 프레임 버퍼를 채웁니다.
+4. **화면 출력**: 완성된 프레임 버퍼를 `mlx_put_image_to_window()`로 한 번에 출력합니다.
 
-- xpm 파일을 읽어 저장하는 structure이다.
-- 맵 파일 fd를 받아 한 줄씩 읽으며 정보를 저장한다.
-- image structure를 메모리에 할당한다.
-- ```mlx_xpm_file_to_image``` 함수를 이용해 xpm 파일을 이미지로 저장한다.
-- 만일 오류가 생기면 에러 메시지를 출력한 뒤 exit한다.
-- 저장한 이미지를 ```mlx_get_data_addr``` 함수를 이용해 파일 이미지를 데이터로 저장한다.
-- 이후 image resizer 함수를 이용해 정의한 SIZE 크기로 이미지를 조정한다.
+### 2.5. 자원 해제 및 종료 정책
+정상 종료(`ESC`, 창 닫기 버튼)와 초기화·파싱 실패 종료 모두 **단일 정리 함수(`cleanup_and_exit`)**를 거치도록 구성해 메모리 누수를 방지합니다.
 
-## color 초기화
+1. 로드된 4개 XPM 텍스처 이미지 해제 (`mlx_destroy_image`, NULL 체크 포함)
+2. 오프스크린 프레임 버퍼 이미지 해제 (`mlx_destroy_image`)
+3. 윈도우 해제 (`mlx_destroy_window`)
+4. 디스플레이 연결 해제 (`mlx_destroy_display` + `free(mlx)`, Linux 기준)
+5. 파싱된 텍스처 경로 문자열 및 2D 맵 배열 `free`
+6. 에러 종료 시 `Error\n<원인>`을 `stderr`에 출력 후 0이 아닌 코드로 종료, 정상 종료 시 `exit(0)`
 
-- window에 보여줄 천장과 바닥의 색상을 저장한다.
-- format에 맞지 않으면 에러 메시지를 출력한 뒤 exit한다.
+---
 
-## player structure 초기화
-
-- player의 위치, 방향 정보를 담은 structure이다.
-- player structure를 메모리에 할당한다.
-- 내부 인자 초기화는 map structure 초기화에서 담당한다.
-
-## map structure 초기화
-
-- map과 관련된 데이터를 담은 structure이다.
-- map structure를 메모리에 할당한다.
-- fd를 이용해 파일을 한 줄씩 읽어 부적절한 simbol이 있는지 확인한다.
-- 다 읽은 후 한 줄씩 읽으며 2차원 int 배열을 이용해 나머지 validation 검사를 실시한다.
-  - 만일 player 심볼을 발견한다면 player structure의 위치, 방향 정보를 초기화한다.
-  - 이미 player의 정보가 초기화되어있다면 에러 메시지를 띄우고 exit한다.
-- player의 초기 위치를 기준으로 dfs로 player가 빈 공간에 도달할 수 있는지 없는지 확인한다.
-- player가 직접 이동할 수 있는 공간을 기준으로 map을 optimize한다.
-
-## minimap structure 초기화
-
-- 실제 window에 띄워줄 미니맵에 활용할 여러 값들을 저장한다.
-- minimap structure를 메모리에 할당한다.
-- scale과 미니맵의 시작 위치를 저장한다.
-
-## mlx_loop_hook
-
-- ```cast_window``` 함수를 인자로 받아 ray casting을 계속 실행한다.
-
-## ray casting
-
-[참조 문헌](https://lodev.org/cgtutor/raycasting.html)
-
-- 누르고 있는 키에 맞춰 player의 위치나 방향을 변경한다.
-- 현재 보여주고 있는 window를 초기화한다.
-- 상단 문헌을 참고해 dda 알고리즘으로 ray casting을 실행한 결과를 window image에 저장한다.
-- 현재 플레이어 위치를 중앙으로 하여 map의 정보를 minimap을 이용해 window image에 저장한다.
-- 새로운 window image를 실제 창에 띄운다.
-
-## 키 입력에 따른 player 인자 변경
-
-- WASD, 왼쪽 오른쪽 방향키, SHIFT 키를 눌리고 있으면 해당 정보를 업데이트 한다.
-- 위에 해당하는 키를 뗀다면 해당 정보를 업데이트 한다.
+## 3. 관련 문서
+- 레이캐스팅 벡터·DDA·어안 렌즈 보정 수식: [`math.md`](./math.md)
+- 수직 스트립 투영 및 텍스처 샘플링 알고리즘: [`draw_algorithm.md`](./draw_algorithm.md)
