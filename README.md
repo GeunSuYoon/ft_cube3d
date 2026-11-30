@@ -3,8 +3,7 @@
 C 기반 1인칭 3D Ray-Casting 엔진
 
 > **상용 게임 엔진 없이 C 언어와 MiniLibX만으로 3D 렌더링 파이프라인의 수학적 원리를 구현한 프로젝트**  
-> **언어 / 라이브러리**: `C` `MiniLibX` `Math Library (-lm)`  
-> **시연 이미지 / GIF**: *(여기에 1인칭 미로 이동·회전 GIF 삽입)*
+> **언어 / 라이브러리**: `C` `MiniLibX` `Math Library (-lm)`
 
 ---
 
