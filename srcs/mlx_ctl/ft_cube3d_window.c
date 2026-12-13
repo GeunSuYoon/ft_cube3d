@@ -27,8 +27,6 @@ int	cast_window(void *arg)
 	if (!game->window_img || !game->window_img->img_ptr || \
 		!game->window_img->img_data)
 		exit_err(game, ETWINDOWIMG, 1);
-	if (mlx_clear_window(game->mlx_ctl->mlx, game->mlx_ctl->win) < 0)
-		exit_err(game, 0, 0);
 	casting_loop(game, game->player);
 	if (mlx_put_image_to_window(game->mlx_ctl->mlx, game->mlx_ctl->win, \
 		game->window_img->img_ptr, 0, 0) < 0)
